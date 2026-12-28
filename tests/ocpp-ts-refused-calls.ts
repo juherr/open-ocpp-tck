@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * tools/ocpp-ts/negative.ts tells a CSMS that refuses an invalid CALL from one
- * that accepts it, ignores it, refuses it badly, or is gone.
+ * that accepts it, ignores it, refuses it badly, or is gone; and
+ * tools/ocpp-ts/run.ts exits 0 only for a scenario that was judged.
  *
  * In-process because each row is a CSMS answering a chosen wrong way, which no
  * bundled one can be asked for. The CSMS here is the SDK's `listenLab` on
@@ -14,17 +15,23 @@ import { listenLab, type LabConnection } from "@open-ocpp-stack/ocpp-ts/lab";
 import { bunServerAdapter } from "@open-ocpp-stack/ocpp-ts/transports/websocket";
 
 import { AssertRecorder } from "../tck/assert";
+import type { runScenario } from "../tck/main";
 import { defaultSimConfig } from "../tck/sim";
 import type { AssertContext, DriveContext } from "../tck/spec-types";
 import { sleep } from "../tck/util";
 import { startLabStation } from "../tools/ocpp-ts/lab";
-import { negativeSpec, type Probed } from "../tools/ocpp-ts/negative";
+import { negativeSpec, probeAll, type Probed } from "../tools/ocpp-ts/negative";
+import { main } from "../tools/ocpp-ts/run";
 
-/** Returns true to answer nothing from there on, the connection still open. */
+/**
+ * What it returns, if anything, is how every other CALL is answered from there
+ * on: `silence`, the connection still open, or another answer.
+ */
 type Answer = (lab: LabConnection, messageId: string, action?: string) => unknown;
 
 /** How long the station waits for a reply. */
 const REPLY_MS = 500;
+const silence: Answer = () => {};
 const refuse: Answer = (lab, id) => lab.sendCallError(id, "FormationViolation");
 const ignored = /never answered, while a CALL sent after it was/;
 
@@ -47,7 +54,13 @@ const rows: [name: string, checks: string, reason: RegExp | undefined, answer: A
     refuse(lab, id);
   }],
   ["closes the connection", "S S S", /nothing after it: .*closed/, (lab) => void lab.close(1002)],
-  ["stops answering", "S S S", /nothing after it: timeout/, () => true],
+  ["stops answering", "S S S", /nothing after it: timeout/, () => silence],
+  ["answers in no JSON", "F F F", /no OCPP-J frame \(.*oops/, (lab) => lab.sendText("oops")],
+  ["answers a text message type", "F F F", /no OCPP-J frame/, (lab, id) => lab.sendText(`["4","${id}","GenericError","",{}]`)],
+  ["ignores the probes, then answers the Heartbeat with two elements", "F F F", ignored, () =>
+    (lab: LabConnection, id: string) => lab.sendText(`[3,"${id}"]`)],
+  ["ignores the probes, then answers the Heartbeat in no JSON", "F F F", /no OCPP-J frame \(.*oops/, () =>
+    (lab: LabConnection) => lab.sendText("oops")],
 ];
 
 const isProbe = (action: string | undefined, payload: unknown) =>
@@ -61,6 +74,12 @@ const stop = listenLab({
   onConnection: async (lab, { path }) => {
     const answer = rows[Number(/(\d+)$/.exec(path)?.[1])]![3];
     let after = 0;
+    let ordinary: Answer = (open, id) =>
+      open.sendCallResult(id, {
+        status: "Accepted",
+        currentTime: new Date().toISOString(),
+        interval: 300,
+      });
     for (;;) {
       const received = await lab.next({ timeoutMs: 10_000, after });
       if (!received.ok) return;
@@ -68,13 +87,10 @@ const stop = listenLab({
       const { message } = received.value;
       if (message?.messageType !== 2 || message.messageId === undefined) continue;
       if (isProbe(message.action, message.value[3])) {
-        if ((await answer(lab, message.messageId, message.action)) === true) return;
+        const next = await answer(lab, message.messageId, message.action);
+        if (typeof next === "function") ordinary = next as Answer;
       } else {
-        lab.sendCallResult(message.messageId, {
-          status: "Accepted",
-          currentTime: new Date().toISOString(),
-          interval: 300,
-        });
+        ordinary(lab, message.messageId);
       }
     }
   },
@@ -108,8 +124,41 @@ stop();
 // once the server itself has closed a WebSocket, as one row does.
 
 let failed = 0;
-for (const { name, ok, got, why } of results) {
+const report = (ok: boolean, line: string) => {
   if (!ok) failed += 1;
-  console.log(`${ok ? "ok  " : "FAIL"} a CSMS that ${name}: ${got} ${why}`);
+  console.log(`${ok ? "ok  " : "FAIL"} ${line}`);
+};
+for (const { name, ok, got, why } of results) report(ok, `a CSMS that ${name}: ${got} ${why}`);
+
+// A CALL the station could not send is an error of the run, never a verdict:
+// at once, or once the connection ended before any probe.
+for (const kind of ["not-sent", "closed"] as const) {
+  const lab = { sendCall: () => ({ ok: false, error: { kind } }), frames: () => [] };
+  const outcome = await probeAll(lab as unknown as LabConnection, "OCPP-1.6J", REPLY_MS).then(
+    () => "a verdict",
+    (error: Error) => error.message,
+  );
+  report(outcome.includes(`could not send TckUnknownAction (${kind})`), `a probe that is ${kind}: ${outcome}`);
+}
+
+// The command line: what it refuses before any station starts, and its exit codes.
+const judged = (verdict: "pass" | "fail" | "skip"): typeof runScenario => async () => {
+  const rec = new AssertRecorder();
+  rec[verdict]("a check", "a detail");
+  return { kind: "checked", rec } as Awaited<ReturnType<typeof runScenario>>;
+};
+const TC023 = "cert16-tc023-1-authorize-invalid";
+const commands: [name: string, id: string, code: number, run: typeof runScenario][] = [
+  ["a scenario no station acts out", "cert16-tc003-charging-plugin-first", 2, judged("pass")],
+  ["an unregistered scenario", "nothing", 2, judged("pass")],
+  ["NOT_APPLICABLE", TC023, 2, async () => ({ kind: "not-applicable", reason: "no such operation" })],
+  ["FAIL", TC023, 1, judged("fail")],
+  ["PARTIAL", TC023, 0, judged("skip")],
+  ["PASS", "cert201-tcc02-authorize-invalid", 0, judged("pass")],
+  ["PASS on the Lab", "lab201-refused-calls", 0, judged("pass")],
+];
+for (const [name, id, expected, run] of commands) {
+  const code = await main([id], run);
+  report(code === expected, `${name} exits ${code}`);
 }
 process.exit(failed === 0 ? 0 : 1);

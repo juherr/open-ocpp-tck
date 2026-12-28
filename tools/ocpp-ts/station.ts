@@ -23,11 +23,27 @@ import { handshakeHeaders, sdkVersion, stationLog } from "./log";
 type Station = Session<"1.6", "json", "station">;
 type Station201 = Session<"2.0.1", "json", "station">;
 
+/** The CERT023 tag of each TC_023 variant. */
+const DENIED_TAGS: Record<string, string> = {
+  "cert16-tc023-1-authorize-invalid": "CERT023-INV",
+  "cert16-tc023-2-authorize-expired": "CERT023-EXP",
+  "cert16-tc023-3-authorize-blocked": "CERT023-BLK",
+};
+const REMOTE_START_STOP = "cert16-tc011-remote-start-stop";
+
+/** Every scenario this station can act out; it refuses to start for another. */
+export const SDK_SCENARIOS: readonly string[] = [
+  ...Object.keys(DENIED_TAGS),
+  REMOTE_START_STOP,
+  "cert201-tcc02-authorize-invalid",
+];
+
 export async function startSdkStation(
   cpId: string,
   templateId: string,
   cfg: SimConfig,
 ): Promise<SimProcess> {
+  if (!SDK_SCENARIOS.includes(templateId)) throw new Error(`no ocpp-ts station acts out ${templateId}`);
   const endpoint = createStation({
     offers: [
       sdkVersion(cfg.ocppVersion) === "1.6"
@@ -37,13 +53,6 @@ export async function startSdkStation(
     observation: "raw",
   });
   let session: Station | Station201 | undefined;
-  /** What the station acts out once booted, by simulator template. */
-  const acts: Record<string, () => Promise<void>> = {
-    "cert16-tc023-1-authorize-invalid": () => deniedAuthorize("CERT023-INV"),
-    "cert16-tc023-2-authorize-expired": () => deniedAuthorize("CERT023-EXP"),
-    "cert16-tc023-3-authorize-blocked": () => deniedAuthorize("CERT023-BLK"),
-    "cert16-tc011-remote-start-stop": () => remoteTransaction(),
-  };
   let stop = async () => {};
   let remoteStart: ((idTag: string) => void) | undefined;
   let remoteStop: { transactionId: number; resolve: () => void } | undefined;
@@ -53,10 +62,7 @@ export async function startSdkStation(
     cfg,
     `ocpp-ts station ${resolveWsUrl(cpId, cfg)} ${cfg.ocppVersion}`,
     {
-      load_scenario_template: ({ templateId: id }) => {
-        if (acts[templateId] === undefined) throw new Error(`no act for ${templateId}`);
-        return { scenarioId: id };
-      },
+      load_scenario_template: ({ templateId: id }) => ({ scenarioId: id }),
       get_scenario: ({ scenarioId }) => ({ id: scenarioId }),
       remove_scenario: () => null,
       load_scenario: () => null,
@@ -85,6 +91,16 @@ export async function startSdkStation(
     if (raw === undefined) return;
     log.wire({ direction: direction === "outgoing" ? "sent" : "received", raw, at });
   });
+
+  const disconnected = new Promise<void>((resolve) => {
+    onEvent(endpoint, "connection-closed", () => resolve());
+  });
+  /** Waits for a command of the CSMS, which a closed connection can no longer bring. */
+  const whileConnected = <T>(command: Promise<T>): Promise<T> =>
+    Promise.race([
+      command,
+      disconnected.then(() => Promise.reject(new Error("the connection closed during the transaction"))),
+    ]);
 
   const current = (): Station => {
     if (session?.version !== "1.6") throw new Error("the station is not connected over 1.6");
@@ -155,7 +171,10 @@ export async function startSdkStation(
 
   async function act(): Promise<void> {
     log.event({ event: "scenario_started", templateId });
-    await acts[templateId]?.();
+    const denied = DENIED_TAGS[templateId];
+    if (denied !== undefined) await deniedAuthorize(denied);
+    else if (templateId === REMOTE_START_STOP) await remoteTransaction();
+    else throw new Error(`${templateId} has no simulator template to act out`);
     log.event({ event: "scenario_completed", templateId });
   }
 
@@ -170,17 +189,20 @@ export async function startSdkStation(
   }
 
   async function remoteTransaction(): Promise<void> {
-    const idTag = await new Promise<string>((resolve) => (remoteStart = resolve));
-    remoteStart = undefined;
+    const requested = new Promise<string>((resolve) => (remoteStart = resolve));
+    const idTag = await whileConnected(requested).finally(() => (remoteStart = undefined));
     await status(1, "Preparing");
     // No Authorize first, as the simulator: AuthorizeRemoteTxRequests is off.
     const started = await call(current(), "StartTransaction", startRequest(idTag));
     if (!started.ok) return;
     const { transactionId } = started.value;
     const stopped = new Promise<void>((resolve) => (remoteStop = { transactionId, resolve }));
-    await status(1, "Charging");
-    await stopped;
-    remoteStop = undefined;
+    try {
+      await status(1, "Charging");
+      await whileConnected(stopped);
+    } finally {
+      remoteStop = undefined;
+    }
     await call(current(), "StopTransaction", {
       transactionId,
       idTag,

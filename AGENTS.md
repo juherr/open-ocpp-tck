@@ -458,6 +458,9 @@ one, ignores it, or refuses it with a bad frame, code or id -- answers no
 bundled CSMS gives on demand. The guard is that CSMS, on loopback, and its odd
 rows are the two that close the connection or go silent: the evidence stops
 there, so the verdict is PARTIAL and not FAIL.
+A CALL the station itself could not send is an error of the run and no verdict.
+Its last rows are `tools/ocpp-ts/run.ts`'s exit codes, over a stub of the
+runner: a scenario no station there acts out is refused before one starts.
 `scenario-tags.ts`: a tag is a declaration on a spec object, and most of what
 the guard holds is read off the objects -- every registered scenario carries a
 valid tag, every tag is carried by some scenario -- or off `scopeByTag`, a pure

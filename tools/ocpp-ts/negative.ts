@@ -11,10 +11,11 @@
  *     version (OCPP-J 1.6 4.2.3 Table 7, OCPP 2.0.1 Part 4 4.3 Table 8);
  *   - the reply is a CALLRESULT: FAIL, the CSMS accepted it;
  *   - no reply, and a CALL sent after it was answered: FAIL, it was ignored;
+ *   - no reply, and a later frame is no OCPP-J: FAIL, it may be the reply;
  *   - no reply, and nothing after it: SKIPPED, the evidence stops there, as
  *     `assertAllAnswered` reads an outstanding CALL.
  */
-import type { LabFrame } from "@open-ocpp-stack/ocpp-ts/lab";
+import type { LabConnection, LabFrame } from "@open-ocpp-stack/ocpp-ts/lab";
 import { decodeFrame, isRpcErrorCode } from "@open-ocpp-stack/ocpp-ts/wire";
 
 import type { AssertRecorder } from "../../tck/assert";
@@ -38,6 +39,7 @@ const PROBES: readonly Probe[] = [
 type Outcome =
   | { kind: "reply"; frame: LabFrame }
   | { kind: "ignored" }
+  | { kind: "unreadable"; reason: string }
   | { kind: "cut"; reason: string };
 
 export interface Probed {
@@ -58,22 +60,7 @@ export function negativeSpec(
     bootWaitSecs: 1,
     holdSecs: 1,
     async drive({ sim }) {
-      const lab = labOf(sim);
-      const sent: (Sent & { probe: Probe })[] = [];
-      for (const probe of PROBES) sent.push({ probe, ...(await send(probe.action, probe.payload)) });
-      if (sent.some(({ unanswered }) => unanswered !== undefined)) await send("Heartbeat", {});
-      // Read once all is over: a reply may come after the wait for it.
-      const frames = lab.frames();
-      return sent.map(({ probe, ...one }) => ({ probe, outcome: outcomeOf(one, frames) }));
-
-      async function send(action: string, payload: unknown): Promise<Sent> {
-        const call = lab.sendCall(action, payload);
-        if (!call.ok) return { sequence: Infinity, unanswered: `it was not sent (${call.error.kind})` };
-        const { sequence, message } = call.value;
-        const id = message.messageId!;
-        const reply = await lab.awaitReply(id, { timeoutMs: replyMs, after: sequence });
-        return { id, sequence, unanswered: reply.ok ? undefined : describe(reply.error) };
-      }
+      return probeAll(labOf(sim), ocppVersion, replyMs);
     },
     assert({ rec, driveState }) {
       for (const { probe, outcome } of driveState) judge(rec, probe, outcome, ocppVersion);
@@ -81,26 +68,70 @@ export function negativeSpec(
   };
 }
 
-/** A CALL sent, and why the wait for its reply ended without one. */
+/** A CALL, and why the wait for its reply ended without one. */
 interface Sent {
   id?: string;
+  /** Of its frame; past every frame when the connection had ended before it. */
   sequence: number;
   unanswered: string | undefined;
 }
 
-function outcomeOf({ id, sequence, unanswered }: Sent, frames: readonly LabFrame[]): Outcome {
+/**
+ * Sends every probe and reads what came of each. Throws when a CALL could not be
+ * sent for a reason of our own: that says nothing of the CSMS. A connection that
+ * ended after a first probe does, and leaves the later ones without evidence.
+ */
+export async function probeAll(
+  lab: LabConnection,
+  ocppVersion: ScenarioOcppVersion,
+  replyMs: number,
+): Promise<Probed[]> {
+  const sent: (Sent & { probe: Probe })[] = [];
+  for (const probe of PROBES) sent.push({ probe, ...(await send(probe.action, probe.payload)) });
+  if (sent.some(({ unanswered }) => unanswered !== undefined)) await send("Heartbeat", {});
+  // Read once all is over: a reply may come after the wait for it.
+  const frames = lab.frames();
+  return sent.map(({ probe, ...one }) => ({ probe, outcome: outcomeOf(one, frames, ocppVersion) }));
+
+  async function send(action: string, payload: unknown): Promise<Sent> {
+    const call = lab.sendCall(action, payload);
+    if (!call.ok) {
+      if (call.error.kind === "closed" && sent.length > 0) {
+        return { sequence: Infinity, unanswered: "the connection had closed before it was sent" };
+      }
+      throw new Error(`the station could not send ${action} (${call.error.kind})`);
+    }
+    const { sequence, message } = call.value;
+    const id = message.messageId!;
+    const reply = await lab.awaitReply(id, { timeoutMs: replyMs, after: sequence });
+    return { id, sequence, unanswered: reply.ok ? undefined : describe(reply.error) };
+  }
+}
+
+function outcomeOf(
+  { id, sequence, unanswered }: Sent,
+  frames: readonly LabFrame[],
+  ocppVersion: ScenarioOcppVersion,
+): Outcome {
   const later = frames.filter((frame) => frame.sequence > sequence);
+  // Any frame of the CSMS but a CALL, however malformed: `value[1]` is where an id is.
   const replies = later.filter(
-    ({ direction, message }) =>
-      direction === "received" && (message?.messageType === 3 || message?.messageType === 4),
+    ({ direction, message }) => direction === "received" && message?.messageType !== 2,
   );
-  const frame = replies.find(({ message }) => message?.messageId === id);
+  const idOf = ({ message }: LabFrame) => message?.value[1];
+  const frame = replies.find((reply) => id !== undefined && idOf(reply) === id);
   if (frame !== undefined) return { kind: "reply", frame };
   const calls = later.filter(({ direction, message }) => direction === "sent" && message?.messageType === 2);
-  const answered = calls.some(({ message: call }) =>
-    replies.some(({ message }) => message?.messageId === call?.messageId),
-  );
-  return answered ? { kind: "ignored" } : { kind: "cut", reason: unanswered ?? "no reason" };
+  const ids = new Set(calls.map(idOf));
+  for (const reply of replies) {
+    // One that carries the id of a later CALL is the reply to that CALL.
+    if (ids.has(idOf(reply))) continue;
+    const { text = "" } = reply;
+    const decoded = decodeFrame(text, { version: sdkVersion(ocppVersion) });
+    if (!decoded.ok) return { kind: "unreadable", reason: `${decoded.diagnostic.reason}: ${text}` };
+  }
+  if (replies.some((reply) => ids.has(idOf(reply)))) return { kind: "ignored" };
+  return { kind: "cut", reason: unanswered ?? "no reason" };
 }
 
 const describe = (error: { kind: string; code?: number }) =>
@@ -120,6 +151,10 @@ function judge(
   }
   if (outcome.kind === "ignored") {
     rec.fail(refused, "never answered, while a CALL sent after it was");
+    return;
+  }
+  if (outcome.kind === "unreadable") {
+    rec.fail(refused, `no reply with its id, and a frame after it is no OCPP-J frame (${outcome.reason})`);
     return;
   }
   const { text = "" } = outcome.frame;
