@@ -11,7 +11,7 @@ import { connectLab, type LabConnection } from "@open-ocpp-stack/ocpp-ts/lab";
 import { globalClient } from "@open-ocpp-stack/ocpp-ts/transports/websocket";
 import { subprotocolOf } from "@open-ocpp-stack/ocpp-ts/wire";
 
-import { resolveWsUrl, type SimConfig, type SimProcess } from "../../tck/sim";
+import { resolveWsUrl, type SimProcess, type StartStation } from "../../tck/sim";
 import { handshakeHeaders, sdkVersion, stationLog } from "./log";
 
 const connections = new WeakMap<SimProcess, LabConnection>();
@@ -32,11 +32,7 @@ const BOOT = {
   },
 } as const;
 
-export async function startLabStation(
-  cpId: string,
-  _templateId: string,
-  cfg: SimConfig,
-): Promise<SimProcess> {
+export const startLabStation: StartStation = async (cpId, _templateId, cfg) => {
   const version = sdkVersion(cfg.ocppVersion);
   let lab: LabConnection | undefined;
 
@@ -88,4 +84,4 @@ export async function startLabStation(
   }
 
   return log.sim;
-}
+};

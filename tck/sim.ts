@@ -486,6 +486,17 @@ export interface SimProcess {
   stop(): Promise<void>;
 }
 
+/**
+ * Starts the station a scenario runs under. {@link startSim} is one; another
+ * owes the runner a working {@link SimProcess}, since verdicts are read off its
+ * lines and off the wire trace it writes to `cfg.tracePath`.
+ */
+export type StartStation = (
+  cpId: string,
+  templateId: string,
+  cfg: SimConfig,
+) => Promise<SimProcess>;
+
 /** The prefix every simulator container driving `cpId` carries, whatever
  *  scenario it is running. The one declaration of that shape: the name is built
  *  from it and {@link classifyForeignSims} reads it back. */

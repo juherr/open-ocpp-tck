@@ -115,6 +115,7 @@ import {
   simConfigForScenario,
   traceRequested,
   startSim,
+  type StartStation,
   assertNoForeignSweep,
 } from "./sim";
 import type {
@@ -402,10 +403,9 @@ interface RunOptions {
   witness?: BootWitness;
   /**
    * Starts the station under the scenario; the simulator container when unset.
-   * Another one owes the runner the same `SimProcess`: verdicts are read off its
-   * lines and its wire trace. `tools/ocpp-ts/` has two.
+   * `tools/ocpp-ts/` has two others.
    */
-  startStation?: typeof startSim;
+  startStation?: StartStation;
 }
 
 interface BootWitness {

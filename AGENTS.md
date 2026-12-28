@@ -29,7 +29,7 @@ error.
 ## The gate
 
 `bun run verify` is every check CI runs before it starts a container —
-typecheck, committed declarations, five driver scope checks, twenty-eight in-process
+typecheck, committed declarations, five driver scope checks, twenty-nine in-process
 guards and nineteen shell guards — with one exit code, and every step runs even
 after one fails, where CI enumerates them and stops at the first.
 
@@ -82,6 +82,7 @@ bun tests/boot-quiet.ts
 bun tests/sim-exit-rejects-waits.ts
 bun tests/ocpp-handshake.ts
 bun tests/ocpp-ts-refused-calls.ts
+bun tests/ocpp-ts-remote-transaction.ts
 bash tests/csms-driver-boundary.sh  # the library is a pinned dependency,
                                     # re-exported; contract, factories, daemon
 bash tests/cert201-declares-its-version.sh
@@ -160,7 +161,7 @@ There is no unit-test framework and no `*.test.ts`. `tests/` holds offline
 guards, each with a header stating the property it protects. `bun run test`
 chains them — note `bun test` is Bun's own runner and finds nothing here.
 
-Shell is the default, and the twenty-eight TypeScript ones are TypeScript because
+Shell is the default, and the twenty-nine TypeScript ones are TypeScript because
 what they assert is unreachable through the CLI. `driver-env-scope.ts`: a
 driver's declarations follow the env they are *resolved* with, where the CLI
 can only ever pass `process.env`. `capability-parity.ts`: the same reason and
@@ -461,6 +462,12 @@ there, so the verdict is PARTIAL and not FAIL.
 A CALL the station itself could not send is an error of the run and no verdict.
 Its last rows are `tools/ocpp-ts/run.ts`'s exit codes, over a stub of the
 runner: a scenario no station there acts out is refused before one starts.
+Every CSMS row runs in 1.6 and in 2.0.1, whose tables of error codes differ.
+`ocpp-ts-remote-transaction.ts`: the same loopback CSMS, for the conforming
+station's remote start and stop. Its rows close the connection, or send a
+command out of turn, at a chosen moment. What it holds is that the run then
+ends at once with a `station_error` and no further CALL, where a wait left
+pending would only show as a sweep that takes its whole budget.
 `scenario-tags.ts`: a tag is a declaration on a spec object, and most of what
 the guard holds is read off the objects -- every registered scenario carries a
 valid tag, every tag is carried by some scenario -- or off `scopeByTag`, a pure

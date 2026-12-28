@@ -281,6 +281,11 @@ jobs:
       - name: A CSMS that mishandles an invalid CALL is told from one that refuses it
         run: bun tests/ocpp-ts-refused-calls.ts
 
+      # In-process because every row is a CSMS that closes the connection, or
+      # sends a remote command, at a chosen moment.
+      - name: A station that loses its CSMS during a remote transaction ends the run
+        run: bun tests/ocpp-ts-remote-transaction.ts
+
       - name: Core names no CSMS
         run: bash tests/generic-core.sh
 

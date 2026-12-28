@@ -44,7 +44,7 @@
  */
 import { AssertRecorder } from "./assert";
 import { type Verdict } from "./standing";
-import { startSim } from "./sim";
+import { type StartStation } from "./sim";
 import type { CsmsEnv } from "./driver";
 import type { ScenarioSpec } from "./spec-types";
 interface RunOptions {
@@ -68,10 +68,9 @@ interface RunOptions {
     witness?: BootWitness;
     /**
      * Starts the station under the scenario; the simulator container when unset.
-     * Another one owes the runner the same `SimProcess`: verdicts are read off its
-     * lines and its wire trace. `tools/ocpp-ts/` has two.
+     * `tools/ocpp-ts/` has two others.
      */
-    startStation?: typeof startSim;
+    startStation?: StartStation;
 }
 interface BootWitness {
     bootGateOpened?: boolean;

@@ -16,7 +16,7 @@ import { close, connectWebSocket, globalClient } from "@open-ocpp-stack/ocpp-ts/
 import { schemas as v16 } from "@open-ocpp-stack/ocpp-ts/validation/v16";
 import { schemas as v201 } from "@open-ocpp-stack/ocpp-ts/validation/v201";
 
-import { resolveWsUrl, type SimConfig, type SimProcess } from "../../tck/sim";
+import { resolveWsUrl, type StartStation } from "../../tck/sim";
 import { sleep } from "../../tck/util";
 import { handshakeHeaders, sdkVersion, stationLog } from "./log";
 
@@ -38,11 +38,7 @@ export const SDK_SCENARIOS: readonly string[] = [
   "cert201-tcc02-authorize-invalid",
 ];
 
-export async function startSdkStation(
-  cpId: string,
-  templateId: string,
-  cfg: SimConfig,
-): Promise<SimProcess> {
+export const startSdkStation: StartStation = async (cpId, templateId, cfg) => {
   if (!SDK_SCENARIOS.includes(templateId)) throw new Error(`no ocpp-ts station acts out ${templateId}`);
   const endpoint = createStation({
     offers: [
@@ -194,7 +190,7 @@ export async function startSdkStation(
     await status(1, "Preparing");
     // No Authorize first, as the simulator: AuthorizeRemoteTxRequests is off.
     const started = await call(current(), "StartTransaction", startRequest(idTag));
-    if (!started.ok) return;
+    if (!started.ok) throw new Error(`no transaction started: ${started.error.kind}`);
     const { transactionId } = started.value;
     const stopped = new Promise<void>((resolve) => (remoteStop = { transactionId, resolve }));
     try {
@@ -215,7 +211,7 @@ export async function startSdkStation(
   }
 
   return log.sim;
-}
+};
 
 const startRequest = (idTag: string) => ({
   connectorId: 1,
