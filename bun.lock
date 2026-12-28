@@ -12,6 +12,7 @@
         "@ovarilo/csms-drivers": "0.0.3",
       },
       "devDependencies": {
+        "@open-ocpp-stack/ocpp-ts": "0.0.1-alpha.7",
         "@types/bun": "1.3.14",
         "typescript": "5.9.2",
       },
@@ -21,6 +22,8 @@
     "@cucumber/gherkin": ["@cucumber/gherkin@42.0.1", "", { "dependencies": { "@cucumber/messages": ">=34.0.0 <35" } }, "sha512-Kqg0ULhWqbXp/a1c04ND4sS4KTlIL831tQ0NhZLXWdEhT6LiNsZ5LFRzy/lBy7QQpcKhroKp/i3C2WdEnRBKNg=="],
 
     "@cucumber/messages": ["@cucumber/messages@34.2.1", "", {}, "sha512-aj2iCAG9ZOpMVcMxcgShifv5fbR96b7SMgdWcPXXh2QbFp7OEcAnQ5MC5YfWUDSDasmw7FU5NJEsOrXdTQOU1A=="],
+
+    "@open-ocpp-stack/ocpp-ts": ["@open-ocpp-stack/ocpp-ts@0.0.1-alpha.7", "", {}, "sha512-vmUQn8kE8l0vAOC4Osy61kg1biERkvjUvXgZ+SKMelY5JJrIR8GWDiottGmj7tGZyQUbujdthwCQ4h6JC1mGsQ=="],
 
     "@open-ocpp-trace/core": ["@open-ocpp-trace/core@0.1.0", "https://npm.pkg.github.com/download/@open-ocpp-trace/core/0.1.0/cad243682df917fdea1fcf29884f7947c2f02c35", {}, "sha512-US6bZlqZepowCAdf6XuuEoXeI1MKBkxxaPXqbkYh+xlRBkz+unBl15gEW5mbYEmh3AXUIqh6ROzwgm9DnknWiw=="],
 
