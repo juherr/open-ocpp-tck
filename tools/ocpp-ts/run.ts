@@ -22,6 +22,8 @@ if (spec === undefined) throw new Error(`no scenario ${id}`);
 
 const run = await runScenario<unknown>(spec as ScenarioSpec<unknown>, {
   cpId,
+  // Its own artifacts, so that a sweep's log and trace of the scenario stay.
+  attempt: ".ocpp-ts",
   startStation: lab ? startLabStation : startSdkStation,
 });
 const verdict = run.kind === "checked" ? verdictForRecorder(run.rec) : "NOT_APPLICABLE";

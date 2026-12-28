@@ -12,7 +12,7 @@ import { globalClient } from "@open-ocpp-stack/ocpp-ts/transports/websocket";
 import { subprotocolOf } from "@open-ocpp-stack/ocpp-ts/wire";
 
 import { resolveWsUrl, type SimConfig, type SimProcess } from "../../tck/sim";
-import { sdkVersion, stationLog } from "./log";
+import { handshakeHeaders, sdkVersion, stationLog } from "./log";
 
 const connections = new WeakMap<SimProcess, LabConnection>();
 
@@ -70,6 +70,7 @@ export async function startLabStation(
     const connected = await connectLab({
       url: resolveWsUrl(cpId, cfg),
       client: globalClient(),
+      open: { headers: handshakeHeaders(cfg) },
       protocols: [subprotocolOf(version)],
       onFrame: ({ direction, text, timestamp }) => {
         if (text !== undefined) log.wire({ direction, raw: text, at: timestamp });

@@ -41,6 +41,13 @@ export function sdkVersion(ocppVersion: string): "1.6" | "2.0.1" {
   throw new Error(`no ocpp-ts station for ${ocppVersion}`);
 }
 
+/** The handshake headers the simulator container would send: Basic auth, or none. */
+export function handshakeHeaders(cfg: SimConfig): Record<string, string> {
+  const { basicAuthUser: user, basicAuthPass: pass } = cfg;
+  if (!user || !pass) return {};
+  return { Authorization: `Basic ${Buffer.from(`${user}:${pass}`).toString("base64")}` };
+}
+
 /** Builds the `SimProcess` of a station that lives in this process. */
 export function stationLog(
   cpId: string,

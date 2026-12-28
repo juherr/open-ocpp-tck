@@ -3,14 +3,14 @@
 /**
  * negative.ts -- what a CSMS answers to a CALL it cannot accept.
  *
- * Each probe is a CALL whose refusal the specification settles, followed by a
- * Heartbeat: the Heartbeat is what tells a CSMS that ignored the probe from one
- * that is gone.
+ * Each probe is a CALL whose refusal the specification settles. A Heartbeat
+ * follows them when one went unanswered: a CSMS that answers any CALL sent after
+ * a probe ignored that probe, one that answers none is gone.
  *
  *   - the reply is a CALLERROR: PASS, and its code has to be in the table of the
  *     version (OCPP-J 1.6 4.2.3 Table 7, OCPP 2.0.1 Part 4 4.3 Table 8);
  *   - the reply is a CALLRESULT: FAIL, the CSMS accepted it;
- *   - no reply, and the Heartbeat was answered: FAIL, it was ignored;
+ *   - no reply, and a CALL sent after it was answered: FAIL, it was ignored;
  *   - no reply, and nothing after it: SKIPPED, the evidence stops there, as
  *     `assertAllAnswered` reads an outstanding CALL.
  */
@@ -59,29 +59,48 @@ export function negativeSpec(
     holdSecs: 1,
     async drive({ sim }) {
       const lab = labOf(sim);
-      const probed: Probed[] = [];
-      for (const probe of PROBES) {
-        probed.push({ probe, outcome: await run(probe) });
-      }
-      return probed;
+      const sent: (Sent & { probe: Probe })[] = [];
+      for (const probe of PROBES) sent.push({ probe, ...(await send(probe.action, probe.payload)) });
+      if (sent.some(({ unanswered }) => unanswered !== undefined)) await send("Heartbeat", {});
+      // Read once all is over: a reply may come after the wait for it.
+      const frames = lab.frames();
+      return sent.map(({ probe, ...one }) => ({ probe, outcome: outcomeOf(one, frames) }));
 
-      async function run(probe: Probe): Promise<Outcome> {
-        const sent = lab.sendCall(probe.action, probe.payload);
-        if (!sent.ok) return { kind: "cut", reason: `the probe was not sent (${sent.error.kind})` };
-        const { sequence, message } = sent.value;
-        const wait = { timeoutMs: replyMs, after: sequence };
-        const reply = await lab.awaitReply(message.messageId!, wait);
-        if (reply.ok) return { kind: "reply", frame: reply.value };
-        const beat = lab.sendCall("Heartbeat", {});
-        if (!beat.ok) return { kind: "cut", reason: describe(reply.error) };
-        const alive = await lab.awaitReply(beat.value.message.messageId!, wait);
-        return alive.ok ? { kind: "ignored" } : { kind: "cut", reason: describe(alive.error) };
+      async function send(action: string, payload: unknown): Promise<Sent> {
+        const call = lab.sendCall(action, payload);
+        if (!call.ok) return { sequence: Infinity, unanswered: `it was not sent (${call.error.kind})` };
+        const { sequence, message } = call.value;
+        const id = message.messageId!;
+        const reply = await lab.awaitReply(id, { timeoutMs: replyMs, after: sequence });
+        return { id, sequence, unanswered: reply.ok ? undefined : describe(reply.error) };
       }
     },
     assert({ rec, driveState }) {
       for (const { probe, outcome } of driveState) judge(rec, probe, outcome, ocppVersion);
     },
   };
+}
+
+/** A CALL sent, and why the wait for its reply ended without one. */
+interface Sent {
+  id?: string;
+  sequence: number;
+  unanswered: string | undefined;
+}
+
+function outcomeOf({ id, sequence, unanswered }: Sent, frames: readonly LabFrame[]): Outcome {
+  const later = frames.filter((frame) => frame.sequence > sequence);
+  const replies = later.filter(
+    ({ direction, message }) =>
+      direction === "received" && (message?.messageType === 3 || message?.messageType === 4),
+  );
+  const frame = replies.find(({ message }) => message?.messageId === id);
+  if (frame !== undefined) return { kind: "reply", frame };
+  const calls = later.filter(({ direction, message }) => direction === "sent" && message?.messageType === 2);
+  const answered = calls.some(({ message: call }) =>
+    replies.some(({ message }) => message?.messageId === call?.messageId),
+  );
+  return answered ? { kind: "ignored" } : { kind: "cut", reason: unanswered ?? "no reason" };
 }
 
 const describe = (error: { kind: string; code?: number }) =>
@@ -100,7 +119,7 @@ function judge(
     return;
   }
   if (outcome.kind === "ignored") {
-    rec.fail(refused, "never answered, while the Heartbeat sent after it was");
+    rec.fail(refused, "never answered, while a CALL sent after it was");
     return;
   }
   const { text = "" } = outcome.frame;

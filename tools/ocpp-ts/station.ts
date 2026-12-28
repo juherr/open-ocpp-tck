@@ -12,13 +12,13 @@
  */
 import { call, createStation, defineOffer, onCalls, onEvent } from "@open-ocpp-stack/ocpp-ts/rpc";
 import type { Session } from "@open-ocpp-stack/ocpp-ts/rpc";
-import { close, connectWebSocket } from "@open-ocpp-stack/ocpp-ts/transports/websocket";
+import { close, connectWebSocket, globalClient } from "@open-ocpp-stack/ocpp-ts/transports/websocket";
 import { schemas as v16 } from "@open-ocpp-stack/ocpp-ts/validation/v16";
 import { schemas as v201 } from "@open-ocpp-stack/ocpp-ts/validation/v201";
 
-import type { SimConfig, SimProcess } from "../../tck/sim";
+import { resolveWsUrl, type SimConfig, type SimProcess } from "../../tck/sim";
 import { sleep } from "../../tck/util";
-import { sdkVersion, stationLog } from "./log";
+import { handshakeHeaders, sdkVersion, stationLog } from "./log";
 
 type Station = Session<"1.6", "json", "station">;
 type Station201 = Session<"2.0.1", "json", "station">;
@@ -46,12 +46,12 @@ export async function startSdkStation(
   };
   let stop = async () => {};
   let remoteStart: ((idTag: string) => void) | undefined;
-  let remoteStop: (() => void) | undefined;
+  let remoteStop: { transactionId: number; resolve: () => void } | undefined;
 
   const log = stationLog(
     cpId,
     cfg,
-    `ocpp-ts station ${cfg.wsUrl} ${cpId} ${cfg.ocppVersion}`,
+    `ocpp-ts station ${resolveWsUrl(cpId, cfg)} ${cfg.ocppVersion}`,
     {
       load_scenario_template: ({ templateId: id }) => {
         if (acts[templateId] === undefined) throw new Error(`no act for ${templateId}`);
@@ -60,12 +60,25 @@ export async function startSdkStation(
       get_scenario: ({ scenarioId }) => ({ id: scenarioId }),
       remove_scenario: () => null,
       load_scenario: () => null,
-      connect: () => void boot(),
-      run_scenario: () => void act(),
-      authorize: ({ tagId }) => void authorize201(String(tagId)),
+      connect: () => start(boot),
+      run_scenario: () => start(act),
+      authorize: ({ tagId }) => start(() => authorize201(String(tagId))),
     },
     () => stop(),
   );
+
+  /** Runs what a command only starts; a failure is logged, and the run judged on its frames. */
+  function start(run: () => Promise<void>): void {
+    run().catch((error: unknown) => log.event({ event: "station_error", error: String(error) }));
+  }
+
+  /** Dials what the simulator container would, where the SDK builds its own URL and header. */
+  const client = globalClient();
+  const dial: typeof client = {
+    ...client,
+    open: (_url, protocols, limits, done) =>
+      client.open(resolveWsUrl(cpId, cfg), protocols, limits, done, { headers: handshakeHeaders(cfg) }),
+  };
 
   // Endpoint events, so that a frame of the opening is not missed.
   onEvent(endpoint, "message-observed", ({ direction, raw, at }) => {
@@ -84,6 +97,7 @@ export async function startSdkStation(
     const connected = await connectWebSocket(endpoint, {
       url: cfg.wsUrl,
       identity: cpId,
+      client: dial,
       onSession: (opened) => {
         session = opened;
         if (opened.version === "2.0.1") return;
@@ -93,9 +107,10 @@ export async function startSdkStation(
             afterReply(({ kind }) => kind === "result" && remoteStart?.(idTag));
             return { status: "Accepted" };
           },
-          RemoteStopTransaction: (_request, { afterReply }) => {
-            if (remoteStop === undefined) return { status: "Rejected" };
-            afterReply(({ kind }) => kind === "result" && remoteStop?.());
+          RemoteStopTransaction: ({ transactionId }, { afterReply }) => {
+            const stopping = remoteStop;
+            if (stopping?.transactionId !== transactionId) return { status: "Rejected" };
+            afterReply(({ kind }) => kind === "result" && stopping?.resolve());
             return { status: "Accepted" };
           },
           GetConfiguration: () => ({ configurationKey: [], unknownKey: [] }),
@@ -159,12 +174,13 @@ export async function startSdkStation(
     remoteStart = undefined;
     await status(1, "Preparing");
     // No Authorize first, as the simulator: AuthorizeRemoteTxRequests is off.
-    const stopped = new Promise<void>((resolve) => (remoteStop = resolve));
     const started = await call(current(), "StartTransaction", startRequest(idTag));
     if (!started.ok) return;
     const { transactionId } = started.value;
+    const stopped = new Promise<void>((resolve) => (remoteStop = { transactionId, resolve }));
     await status(1, "Charging");
     await stopped;
+    remoteStop = undefined;
     await call(current(), "StopTransaction", {
       transactionId,
       idTag,
