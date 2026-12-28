@@ -163,6 +163,10 @@ run "a simulator that exited rejects its pending waits" bun tests/sim-exit-rejec
 # produces on demand -- a status line split across segments, a close before
 # one -- so the guard plays the CSMS on a socket and writes the bytes itself.
 run "the live tools' handshake probe reads a status line however it is segmented" bun tests/ocpp-handshake.ts
+# In-process because every row is a CSMS that answers an invalid CALL a chosen
+# wrong way -- so the guard is that CSMS, on loopback.
+run "a CSMS that mishandles an invalid CALL is told from one that refuses it" bun tests/ocpp-ts-refused-calls.ts
+run "a station that loses its CSMS during a remote transaction ends the run" bun tests/ocpp-ts-remote-transaction.ts
 run "core is CSMS-neutral" bash tests/generic-core.sh
 run "CSMS library boundary and consumer example" bash tests/csms-driver-boundary.sh
 # The one reading in this repository that lives in the workflow rather than in

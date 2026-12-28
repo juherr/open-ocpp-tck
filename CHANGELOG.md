@@ -12,6 +12,15 @@ Released as `0.3.0`. The documented install ref already points at that tag, so
 
 ### Added
 
+- **Stations built on the [ocpp-ts](https://github.com/open-ocpp-stack/ocpp-ts)
+  SDK, in `tools/ocpp-ts/`** (not shipped in the package). One runs TC_023,
+  TC_011 and the 2.0.1 `TC_C_02` in place of the simulator container; the other,
+  on the SDK's Lab, sends CALLs a CSMS has to refuse, which the simulator cannot,
+  and checks the CALLERROR it answers, in 1.6 and 2.0.1. The simulator stays the
+  station of every sweep and the verdict rules are unchanged.
+  `open-ocpp-tck/runner` now exports `runScenario`, with a `startStation` option,
+  and `verdictForRecorder`. `@open-ocpp-stack/ocpp-ts` is a development
+  dependency.
 - **A fourth bundled driver, `drivers/evtivity`**, for
   [EVtivity](https://github.com/EVtivity/evtivity-csms), a TypeScript CSMS
   that serves OCPP 1.6J and 2.x; the driver drives 1.6J only, exported as

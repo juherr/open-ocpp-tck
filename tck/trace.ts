@@ -100,7 +100,7 @@ const DIRECTION_PREFIX: Record<Direction, string> = {
 };
 
 /** The `messageType` each OCPP-J message type id must be spelled as. */
-const MESSAGE_TYPE_OF_ID: Record<number, MessageType> = {
+export const MESSAGE_TYPE_OF_ID: Record<number, MessageType> = {
   2: "CALL",
   3: "CALLRESULT",
   4: "CALLERROR",

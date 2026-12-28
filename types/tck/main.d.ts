@@ -42,7 +42,51 @@
  * can assert the whole table without a container. A driver that declares
  * nothing keeps the original rule exactly.
  */
+import { AssertRecorder } from "./assert";
+import { type Verdict } from "./standing";
+import { type StartStation } from "./sim";
 import type { CsmsEnv } from "./driver";
+import type { ScenarioSpec } from "./spec-types";
+interface RunOptions {
+    cpId: string;
+    connector?: number;
+    timeoutSecs?: number;
+    /**
+     * Distinguishes a re-run's wire log from the sweep's, as a filename suffix.
+     *
+     * Unset for the sweep itself, so `results/<template-id>.log` keeps meaning
+     * what it has always meant: what happened in the run being reported.
+     */
+    attempt?: string;
+    /**
+     * Whether the CSMS accepted the BootNotification, written as soon as the
+     * boot gate answers so a caller can read it even when the run THROWS --
+     * which a run against a CSMS that stopped answering often does, and which a
+     * field on the returned {@link ScenarioRun} would lose. Stays unset when the
+     * run never reached the gate. The isolated retry is its reader.
+     */
+    witness?: BootWitness;
+    /**
+     * Starts the station under the scenario; the simulator container when unset.
+     * `tools/ocpp-ts/` has two others.
+     */
+    startStation?: StartStation;
+}
+interface BootWitness {
+    bootGateOpened?: boolean;
+}
+/** 0 FAIL + >=1 SKIPPED is PARTIAL; anything with a FAIL is FAIL. */
+export declare function verdictForRecorder(rec: AssertRecorder): Verdict;
+/** Result of one scenario execution -- either it produced checks, or the
+ *  driver declared the scenario undrivable partway through drive(). */
+type ScenarioRun = {
+    kind: "checked";
+    rec: AssertRecorder;
+} | {
+    kind: "not-applicable";
+    reason: string;
+};
+export declare function runScenario<D>(spec: ScenarioSpec<D>, options: RunOptions): Promise<ScenarioRun>;
 /**
  * Charge points a sweep round-robins over, so adjacent scenarios don't
  * collide on the same station's transaction state. Upstream hardcoded the
@@ -59,3 +103,4 @@ export declare function resolveStations(env?: CsmsEnv): string[];
  * and a library that can terminate its host process is not one.
  */
 export declare function cli(argv: string[]): Promise<number>;
+export {};

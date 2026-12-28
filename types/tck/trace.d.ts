@@ -80,7 +80,10 @@
  * recorder that omits an optional the schema lets it omit -- which is exactly
  * what a refusal is for. `tests/trace-frames.ts` has one mutation per rule.
  */
+import { type MessageType } from "@open-ocpp-trace/core";
 import { type Frame } from "./ocpp";
+/** The `messageType` each OCPP-J message type id must be spelled as. */
+export declare const MESSAGE_TYPE_OF_ID: Record<number, MessageType>;
 /**
  * Why a set of records produced no frames.
  *

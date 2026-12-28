@@ -115,6 +115,7 @@ import {
   simConfigForScenario,
   traceRequested,
   startSim,
+  type StartStation,
   assertNoForeignSweep,
 } from "./sim";
 import type {
@@ -400,6 +401,11 @@ interface RunOptions {
    * run never reached the gate. The isolated retry is its reader.
    */
   witness?: BootWitness;
+  /**
+   * Starts the station under the scenario; the simulator container when unset.
+   * `tools/ocpp-ts/` has two others.
+   */
+  startStation?: StartStation;
 }
 
 interface BootWitness {
@@ -407,7 +413,7 @@ interface BootWitness {
 }
 
 /** 0 FAIL + >=1 SKIPPED is PARTIAL; anything with a FAIL is FAIL. */
-function verdictForRecorder(rec: AssertRecorder): Verdict {
+export function verdictForRecorder(rec: AssertRecorder): Verdict {
   if (rec.failed > 0) return "FAIL";
   return rec.skipped > 0 ? "PARTIAL" : "PASS";
 }
@@ -586,7 +592,7 @@ function withOperationStubs201(parts: CsmsDriverParts): CsmsOperations201 {
   );
 }
 
-async function runScenario<D>(
+export async function runScenario<D>(
   spec: ScenarioSpec<D>,
   options: RunOptions,
 ): Promise<ScenarioRun> {
@@ -621,7 +627,7 @@ async function runScenario<D>(
     `[runner] === ${spec.templateId} on ${options.cpId} (connector ${connector}, boot-wait ${bootWaitSecs}s, hold ${holdSecs}s) ===\n`,
   );
 
-  const sim = await startSim(options.cpId, spec.templateId, simCfg);
+  const sim = await (options.startStation ?? startSim)(options.cpId, spec.templateId, simCfg);
   process.stderr.write(`[runner] simulator container: ${sim.container}\n`);
 
   let driveState!: D;

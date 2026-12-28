@@ -236,6 +236,12 @@ export interface SimProcess {
      *  process. Idempotent, never throws. */
     stop(): Promise<void>;
 }
+/**
+ * Starts the station a scenario runs under. {@link startSim} is one; another
+ * owes the runner a working {@link SimProcess}, since verdicts are read off its
+ * lines and off the wire trace it writes to `cfg.tracePath`.
+ */
+export type StartStation = (cpId: string, templateId: string, cfg: SimConfig) => Promise<SimProcess>;
 /** What {@link assertNoForeignSweep} decides, split from how it learns the
  *  container names so the rule can be checked without a docker daemon. */
 export interface ForeignSweep {

@@ -29,7 +29,7 @@ error.
 ## The gate
 
 `bun run verify` is every check CI runs before it starts a container —
-typecheck, committed declarations, five driver scope checks, twenty-seven in-process
+typecheck, committed declarations, five driver scope checks, twenty-nine in-process
 guards and nineteen shell guards — with one exit code, and every step runs even
 after one fails, where CI enumerates them and stops at the first.
 
@@ -81,6 +81,8 @@ bun tests/template-once.ts
 bun tests/boot-quiet.ts
 bun tests/sim-exit-rejects-waits.ts
 bun tests/ocpp-handshake.ts
+bun tests/ocpp-ts-refused-calls.ts
+bun tests/ocpp-ts-remote-transaction.ts
 bash tests/csms-driver-boundary.sh  # the library is a pinned dependency,
                                     # re-exported; contract, factories, daemon
 bash tests/cert201-declares-its-version.sh
@@ -96,7 +98,9 @@ counterparts are `ocpp-tck driver selftest` (seconds, needs a running CSMS),
 `bun run e2e` (a full sweep, needs docker), and
 `tools/steve-provisioned-reset.ts` (provision, boot and Reset against a SteVe
 that registers no stranger -- CI's `provisioning` job; its header has the
-recipe for an isolated stack).
+recipe for an isolated stack). `bun tools/ocpp-ts/run.ts <template-id> <cpId>`
+runs one scenario from a station built on the ocpp-ts SDK instead of the
+simulator container; `station.ts` beside it lists what it can act out.
 
 ## Vendored files: re-pin before verifying
 
@@ -157,7 +161,7 @@ There is no unit-test framework and no `*.test.ts`. `tests/` holds offline
 guards, each with a header stating the property it protects. `bun run test`
 chains them — note `bun test` is Bun's own runner and finds nothing here.
 
-Shell is the default, and the twenty-seven TypeScript ones are TypeScript because
+Shell is the default, and the twenty-nine TypeScript ones are TypeScript because
 what they assert is unreachable through the CLI. `driver-env-scope.ts`: a
 driver's declarations follow the env they are *resolved* with, where the CLI
 can only ever pass `process.env`. `capability-parity.ts`: the same reason and
@@ -449,6 +453,21 @@ Neither is a case a CSMS on loopback produces when asked, so the guard is that
 CSMS, on a socket of its own, writing the segments apart with Nagle off. Its
 last rows hold the other half of the probe's contract: TLS is refused up front
 rather than dialled in clear.
+`ocpp-ts-refused-calls.ts`: the scenario behind it sends CALLs no conforming
+station sends and judges the refusal, so every red row is a CSMS that accepts
+one, ignores it, or refuses it with a bad frame, code or id -- answers no
+bundled CSMS gives on demand. The guard is that CSMS, on loopback, and its odd
+rows are the two that close the connection or go silent: the evidence stops
+there, so the verdict is PARTIAL and not FAIL.
+A CALL the station itself could not send is an error of the run and no verdict.
+Its last rows are `tools/ocpp-ts/run.ts`'s exit codes, over a stub of the
+runner: a scenario no station there acts out is refused before one starts.
+Every CSMS row runs in 1.6 and in 2.0.1, whose tables of error codes differ.
+`ocpp-ts-remote-transaction.ts`: the same loopback CSMS, for the conforming
+station's remote start and stop. Its rows close the connection, or send a
+command out of turn, at a chosen moment. What it holds is that the run then
+ends at once with a `station_error` and no further CALL, where a wait left
+pending would only show as a sweep that takes its whole budget.
 `scenario-tags.ts`: a tag is a declaration on a spec object, and most of what
 the guard holds is read off the objects -- every registered scenario carries a
 valid tag, every tag is carried by some scenario -- or off `scopeByTag`, a pure
